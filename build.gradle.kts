@@ -25,6 +25,10 @@ dependencies {
     testImplementation(kotlin("test-junit"))
 }
 
+tasks.processResources {
+    from("LICENSE")
+}
+
 compose.desktop {
     application {
         mainClass = "ru.gureev.MainKt"

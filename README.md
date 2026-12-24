@@ -4,6 +4,8 @@
 
 A Windows desktop app that runs Codex CLI and Orca through OpenVPN while Windows keeps using its regular internet connection. Built with Kotlin and Compose Multiplatform.
 
+Licensed under the [MIT License](LICENSE).
+
 ## Screenshots
 
 | Dashboard | Settings |
@@ -15,7 +17,7 @@ A Windows desktop app that runs Codex CLI and Orca through OpenVPN while Windows
 1. Download `windows-x64-installer` or `windows-x64-portable` from a successful run under **Windows builds**. Extract the artifact and run the installer or open `OpenVpnSplitLauncher.exe` from the extracted portable folder. Keep the portable folder intact. Both packages include Java.
 2. On Windows 10 or 11 (x64), install OpenVPN Community with its virtual network driver. In **Settings**, choose an existing `openvpn.exe` or use **Find or install OpenVPN** to download and verify the official x64 installer. Complete the interactive setup.
 3. Select a trusted `.ovpn` profile, restart the launcher as administrator if prompted, then click **Connect**. The server must provide IPv4 connectivity and reach the DNS resolver configured for the proxy.
-4. When **Local proxy** shows **Listening**, use the matching quick-launch button. Codex CLI must be on `PATH`. Close any running Orca instance first so the new process picks up the proxy settings. The optional Codex sign-in button checks the existing login and can start device sign-in in an isolated Edge or Chrome window when needed.
+4. When **Local proxy** shows **Listening**, use the matching quick-launch button. Codex CLI must be on `PATH`. Close the Orca window before launching it with the proxy. The launcher stops any remaining background processes for the configured Orca executable. The optional Codex sign-in button checks the existing login and can start device sign-in in an isolated Edge or Chrome window when needed.
 
 ## Check the connection
 
