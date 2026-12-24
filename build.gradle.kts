@@ -33,14 +33,16 @@ compose.desktop {
     application {
         mainClass = "ru.gureev.MainKt"
         nativeDistributions {
-            targetFormats(TargetFormat.Exe)
+            targetFormats(TargetFormat.Msi)
             packageName = "OpenVpnSplitLauncher"
-            packageVersion = "1.0.10"
+            packageVersion = "1.0.11"
+            vendor = "MaiklGureev"
             description = "OpenVPN split tunneling for Codex CLI and Orca"
             modules("java.naming", "java.management", "jdk.crypto.ec", "java.desktop", "jdk.unsupported")
             windows {
                 iconFile.set(project.file("src/main/packaging/launcher.ico"))
                 menu = true
+                menuGroup = "MaiklGureev"
                 shortcut = true
                 dirChooser = true
                 upgradeUuid = "3cef1a3e-131d-4c48-bf00-0c961a72471b"

@@ -30,11 +30,11 @@ jobs:
           }
           $bin >> $env:GITHUB_PATH
       - name: Test and package
-        run: .\gradlew.bat --no-daemon test createDistributable packageExe
+        run: .\gradlew.bat --no-daemon test createDistributable packageMsi
       - uses: actions/upload-artifact@v6
         with:
           name: windows-x64-installer
-          path: build/compose/binaries/main/exe/*.exe
+          path: build/compose/binaries/main/msi/*.msi
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         with:

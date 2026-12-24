@@ -14,7 +14,7 @@
 
 ## Установка и подключение
 
-1. В разделе **Сборки Windows** скачайте `windows-x64-installer` или `windows-x64-portable` из успешной сборки. Извлеките архив и запустите установщик или `OpenVpnSplitLauncher.exe` из переносимой папки. Сохраните все файлы переносимой версии в одной папке. Java входит в оба пакета.
+1. Скачайте MSI или переносимый ZIP для Windows x64 из [релизов GitHub](https://github.com/MaiklGureev/OpenVpnAndCodexCliRunner/releases/latest). Откройте MSI для установки или распакуйте ZIP и запустите `OpenVpnSplitLauncher.exe`. Сохраните все файлы переносимой версии в одной папке. Java входит в оба пакета.
 2. На Windows 10 или 11 (x64) установите OpenVPN Community с сетевым драйвером. В настройках можно выбрать установленный `openvpn.exe` или скачать и проверить официальный установщик x64. Завершите установку в открывшемся окне.
 3. Выберите доверенный профиль `.ovpn`, при необходимости перезапустите лаунчер от имени администратора и подключитесь. VPN-сервер должен поддерживать IPv4 и обеспечивать доступ к DNS-серверу из настроек прокси.
 4. Когда локальный прокси начнёт принимать подключения, воспользуйтесь кнопкой быстрого запуска. Codex CLI должен быть доступен через `PATH`. Перед запуском с прокси закройте окно Orca. Оставшиеся фоновые процессы указанной Orca завершит лаунчер. Кнопка входа в Codex проверяет текущую авторизацию и при необходимости запускает вход через код устройства в отдельном окне Edge или Chrome.
@@ -37,7 +37,7 @@ OpenVPN получает временную копию профиля с `route-
 На Windows установите JDK 21 и WiX Toolset 3. Укажите `JAVA_HOME` и добавьте папку с `candle.exe` и `light.exe` в `PATH`.
 
 ```powershell
-.\gradlew.bat --no-daemon test createDistributable packageExe
+.\gradlew.bat --no-daemon test createDistributable packageMsi
 ```
 
-Установщик появится в `build/compose/binaries/main/exe/`, переносимая версия — в `build/compose/binaries/main/app/OpenVpnSplitLauncher/`. GitHub Actions запускает ту же сборку и сохраняет оба пакета.
+Установщик появится в `build/compose/binaries/main/msi/`, переносимая версия — в `build/compose/binaries/main/app/OpenVpnSplitLauncher/`. GitHub Actions запускает ту же сборку и сохраняет оба пакета.
