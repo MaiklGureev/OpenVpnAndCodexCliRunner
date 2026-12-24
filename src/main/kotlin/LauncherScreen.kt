@@ -59,7 +59,7 @@ internal typealias BrowseFile = (String, String, (String) -> Unit) -> Unit
 @Composable
 internal fun LauncherScreen(
     state: UiState, model: MainViewModel, settingsTab: Boolean, selectSettings: (Boolean) -> Unit,
-    visible: Boolean, tray: Boolean, minimize: () -> Unit, restart: () -> Unit, browse: BrowseFile,
+    visible: Boolean, restart: () -> Unit, browse: BrowseFile,
 ) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(state.message, visible) {
@@ -73,7 +73,7 @@ internal fun LauncherScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
-                Header(model.elevated, tray && !state.exiting, !state.exiting, restart, minimize)
+                Header(model.elevated, !state.exiting, restart)
                 TabRow(
                     selectedTabIndex = if (settingsTab) 1 else 0,
                     containerColor = MaterialTheme.colorScheme.surface,
@@ -101,7 +101,7 @@ internal fun LauncherScreen(
 }
 
 @Composable
-private fun Header(elevated: Boolean, tray: Boolean, enabled: Boolean, restart: () -> Unit, minimize: () -> Unit) {
+private fun Header(elevated: Boolean, enabled: Boolean, restart: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         val scheme = MaterialTheme.colorScheme
         Surface(color = scheme.primaryContainer, shape = RoundedCornerShape(13.dp)) {
@@ -126,7 +126,6 @@ private fun Header(elevated: Boolean, tray: Boolean, enabled: Boolean, restart: 
                 Text(tr("Как админ", "Run as admin"), maxLines = 1)
             }
         }
-        IconButton(onClick = minimize, enabled = tray) { Icon(Icons.Rounded.Minimize, tr("Свернуть в трей", "Minimize to tray")) }
     }
 }
 

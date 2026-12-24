@@ -14,9 +14,11 @@ import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import kotlinx.coroutines.delay
 import java.awt.Dimension
 import java.awt.EventQueue
 import java.awt.SystemTray
+import java.time.Duration
 import kotlin.system.exitProcess
 
 internal const val appTitle = "OpenVPN Split Launcher"
@@ -26,14 +28,16 @@ fun main(args: Array<String>) {
         ApplicationLog.failure("Необработанная ошибка в потоке ${thread.name}.", problem)
     }
     try {
-        launchDesktop(args)
+        val handoff = "--after-elevation" in args && WindowsApps.isElevated()
+        val timeout = if (handoff) Duration.ofSeconds(30) else Duration.ZERO
+        LauncherInstance.open(appDataDirectory(), timeout)?.use { launchDesktop(args, it) }
     } catch (problem: Throwable) {
         ApplicationLog.failure("Не удалось запустить $appTitle.", problem)
         exitProcess(1)
     }
 }
 
-private fun launchDesktop(args: Array<String>) = application {
+private fun launchDesktop(args: Array<String>, instance: LauncherInstance) = application {
     val model = remember { MainViewModel() }
     val state by model.state.collectAsState()
     val traySupported = remember { SystemTray.isSupported() }
@@ -42,6 +46,13 @@ private fun launchDesktop(args: Array<String>) = application {
         mutableStateOf("--show" in args || !traySupported || !model.state.value.settings.startInTray)
     }
     var settingsTab by rememberSaveable { mutableStateOf(false) }
+    var activation by remember { mutableIntStateOf(0) }
+    val showWindow = {
+        windowVisible = true
+        windowState.isMinimized = false
+        activation++
+        Unit
+    }
     val connected = state.status == VpnStatus.CONNECTED
     val trayIcon = remember(connected) { TrayStatusIcon(connected) }
     val windowIcon = remember {
@@ -52,7 +63,13 @@ private fun launchDesktop(args: Array<String>) = application {
     val exit = { model.exit(::exitApplication) }
 
     LaunchedEffect(Unit) { model.startOnLaunch() }
-    LaunchedEffect(state.credentials) { if (state.credentials != null) windowVisible = true }
+    LaunchedEffect(state.credentials) { if (state.credentials != null) showWindow() }
+    LaunchedEffect(instance) {
+        while (true) {
+            if (instance.takeActivationRequest()) showWindow()
+            delay(250)
+        }
+    }
 
     Window(
         title = appTitle, state = windowState, visible = windowVisible, icon = windowIcon,
@@ -62,14 +79,14 @@ private fun launchDesktop(args: Array<String>) = application {
     ) {
         val owner = window
         SideEffect { owner.minimumSize = Dimension(440, 470) }
-        LaunchedEffect(windowVisible) {
+        LaunchedEffect(windowVisible, activation) {
             if (windowVisible) EventQueue.invokeLater { owner.toFront(); owner.requestFocus() }
         }
         CompositionLocalProvider(LocalAppLanguage provides state.settings.language) {
             MaterialTheme(colorScheme = launcherColors(state.settings.theme)) {
                 LauncherScreen(
                     state, model, settingsTab, { settingsTab = it }, windowVisible,
-                    traySupported, { windowVisible = false }, { model.restartElevated(::exitApplication) },
+                    { model.restartElevated(::exitApplication) },
                     browse = { label, extension, onPicked -> FileDialogPicker.open(owner, label, extension)?.let(onPicked) },
                 )
             }
@@ -77,8 +94,8 @@ private fun launchDesktop(args: Array<String>) = application {
     }
     if (traySupported) {
         val language = state.settings.language
-        Tray(trayIcon, tooltip = "$appTitle · ${statusLabel(state.status, language)}", onAction = { windowVisible = true }) {
-            Item(language.text("Открыть окно", "Open window"), onClick = { windowVisible = true })
+        Tray(trayIcon, tooltip = "$appTitle · ${statusLabel(state.status, language)}", onAction = showWindow) {
+            Item(language.text("Открыть окно", "Open window"), onClick = showWindow)
             Separator()
             Item(
                 if (state.canStop || state.status == VpnStatus.STOPPING) language.text("Остановить", "Stop") else language.text("Подключить", "Connect"),

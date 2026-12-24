@@ -147,8 +147,8 @@ internal fun SettingsScreen(state: UiState, model: MainViewModel, browse: Browse
             ), style = MaterialTheme.typography.bodyMedium)
             Text(tr("Как запустить", "Getting started"), style = MaterialTheme.typography.titleSmall)
             Text(tr(
-                "Выберите полный профиль .ovpn на панели, запустите лаунчер от администратора и нажмите «Подключить». Затем откройте Orca или Codex CLI кнопкой на панели. Перед запуском Orca закройте её предыдущий экземпляр.",
-                "Select a complete .ovpn profile on the Dashboard, run the launcher as administrator and click Connect. Launch Orca or Codex CLI from the Dashboard. Close any existing Orca instance first.",
+                "Выберите полный профиль .ovpn на панели, запустите лаунчер от администратора и нажмите «Подключить». Затем откройте Orca или Codex CLI кнопкой на панели. Перед запуском закройте окно Orca. Фоновые процессы Orca лаунчер завершит автоматически.",
+                "Select a complete .ovpn profile on the Dashboard, run the launcher as administrator and click Connect. Launch Orca or Codex CLI from the Dashboard. Close the Orca window first. The launcher stops existing background Orca processes automatically.",
             ), style = MaterialTheme.typography.bodyMedium)
             val proxyAddress = state.connection?.proxy ?: "http://127.0.0.1:${settings.proxyPort}"
             Text(tr("Адрес HTTP-прокси для ручной настройки", "HTTP proxy address for manual setup"),

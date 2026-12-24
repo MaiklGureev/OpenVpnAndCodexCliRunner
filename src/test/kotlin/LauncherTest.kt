@@ -6,6 +6,8 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Duration
 import java.util.logging.Level
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -17,6 +19,59 @@ import kotlin.test.assertTrue
 
 class LauncherTest {
     @get:Rule val folder = TemporaryFolder()
+
+    @Test
+    fun duplicateLaunchSignalsTheExistingInstanceAndTheLockCanBeReused() {
+        val directory = folder.root.toPath()
+        checkNotNull(LauncherInstance.open(directory)).use { primary ->
+            assertFalse(primary.takeActivationRequest())
+            assertNull(LauncherInstance.open(directory))
+            assertNull(LauncherInstance.open(directory))
+            assertTrue(primary.takeActivationRequest())
+            assertFalse(primary.takeActivationRequest())
+        }
+        checkNotNull(LauncherInstance.open(directory)).use { primary ->
+            assertFalse(primary.takeActivationRequest())
+        }
+    }
+
+    @Test
+    fun elevatedHandoffWaitsForThePreviousInstanceToReleaseTheLock() {
+        val directory = folder.root.toPath()
+        val previous = checkNotNull(LauncherInstance.open(directory))
+        val release = Thread.startVirtualThread {
+            Thread.sleep(250)
+            previous.close()
+        }
+        try {
+            checkNotNull(LauncherInstance.open(directory, Duration.ofSeconds(5))).use { primary ->
+                assertFalse(primary.takeActivationRequest())
+                assertNull(LauncherInstance.open(directory))
+            }
+        } finally {
+            release.join()
+        }
+    }
+
+    @Test
+    fun backgroundProcessIsStoppedBeforeTheNextLaunch() {
+        val systemRoot = System.getenv("SystemRoot") ?: return
+        val executable = Files.copy(
+            Path.of(systemRoot, "System32", "ping.exe"), folder.root.toPath().resolve("test-orca.exe"),
+        )
+        val child = ProcessBuilder(executable.toString(), "-t", "127.0.0.1")
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+        try {
+            assertTrue(WindowsApps.stopBackgroundOrca(executable))
+            assertFalse(child.isAlive)
+            assertFalse(WindowsApps.stopBackgroundOrca(executable))
+        } finally {
+            child.destroyForcibly()
+            child.waitFor()
+        }
+    }
 
     @Test
     fun profilePreservesInlineAndRelativeMaterialWhileReplacingRoutes() {

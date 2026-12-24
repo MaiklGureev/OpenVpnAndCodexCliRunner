@@ -3,13 +3,22 @@ package ru.gureev
 import com.sun.jna.Native
 import com.sun.jna.platform.win32.Kernel32
 import com.sun.jna.platform.win32.Shell32
+import com.sun.jna.platform.win32.User32
 import com.sun.jna.platform.win32.WinBase
 import com.sun.jna.platform.win32.WinDef.DWORD
+import com.sun.jna.platform.win32.WinDef.HWND
+import com.sun.jna.platform.win32.WinDef.LPARAM
+import com.sun.jna.platform.win32.WinDef.WPARAM
+import com.sun.jna.platform.win32.WinUser.WM_CLOSE
+import com.sun.jna.ptr.IntByReference
 import com.sun.jna.win32.StdCallLibrary
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Base64
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit.SECONDS
+import java.util.concurrent.TimeoutException
 import kotlin.io.path.isRegularFile
 
 internal object WindowsApps {
@@ -18,6 +27,61 @@ internal object WindowsApps {
     }
 
     fun isElevated(): Boolean = Native.load("shell32", AdminShell::class.java).IsUserAnAdmin()
+
+    fun stopBackgroundOrca(executable: Path): Boolean {
+        val running = ProcessHandle.allProcesses().use { processes ->
+            processes.filter { it.info().command().orElse("").equals(executable.toString(), ignoreCase = true) }.toList()
+        }
+        if (running.isEmpty()) return false
+        val current = ProcessHandle.current()
+        val user = current.info().user().orElseThrow { IOException("Не удалось определить пользователя Windows.") }
+        val session = sessionId(current)
+        check(session >= 0) { "Не удалось определить текущий сеанс Windows." }
+        val local = running.filter { it.isAlive && sessionId(it) == session }
+        check(local.all { it.info().user().orElse("").equals(user, ignoreCase = true) }) {
+            "Не удалось подтвердить владельца запущенной Orca."
+        }
+        if (local.isEmpty()) return false
+        inspectOrcaWindows(local, requestClose = true)
+        val exited = CompletableFuture.allOf(*local.map { it.onExit() }.toTypedArray())
+        try {
+            exited.get(3, SECONDS)
+        } catch (_: TimeoutException) {
+            inspectOrcaWindows(local, requestClose = false)
+            for (process in local) {
+                if (process.isAlive && !process.destroy() && process.isAlive) {
+                    throw IOException("Не удалось завершить фоновый процесс Orca (PID ${process.pid()}).")
+                }
+            }
+            try {
+                exited.get(5, SECONDS)
+            } catch (_: TimeoutException) {
+                throw IOException("Фоновая Orca не завершилась. Новая копия не запущена.")
+            }
+        }
+        return true
+    }
+
+    private fun sessionId(process: ProcessHandle): Int {
+        val session = IntByReference()
+        return if (Kernel32.INSTANCE.ProcessIdToSessionId(process.pid().toInt(), session)) session.value else -1
+    }
+
+    private fun inspectOrcaWindows(processes: List<ProcessHandle>, requestClose: Boolean) {
+        val pids = processes.filter(ProcessHandle::isAlive).map { it.pid().toInt() }.toSet()
+        val desktop = User32.INSTANCE
+        val pid = IntByReference()
+        val windows = mutableListOf<HWND>()
+        check(desktop.EnumWindows({ window, _ ->
+            desktop.GetWindowThreadProcessId(window, pid)
+            if (pid.value in pids) windows += window
+            true
+        }, null)) { "Не удалось проверить окна Orca." }
+        check(windows.none(desktop::IsWindowVisible)) { "Закройте окно Orca перед запуском с прокси." }
+        if (requestClose) {
+            windows.forEach { desktop.PostMessage(it, WM_CLOSE, WPARAM(0), LPARAM(0)) }
+        }
+    }
 
     fun openConsole(executable: String, arguments: List<String>) {
         val kernel = Kernel32.INSTANCE
@@ -36,9 +100,10 @@ internal object WindowsApps {
     fun restartElevated() {
         val packaged = System.getProperty("jpackage.app-path")?.let(Path::of)?.takeIf { it.isRegularFile() }
         val executable = packaged ?: Path.of(System.getProperty("java.home"), "bin", "javaw.exe")
-        val arguments = if (packaged != null) listOf("--show") else listOf(
-            "-cp", System.getProperty("java.class.path"), "ru.gureev.MainKt", "--show",
-        )
+        val showAfterElevation = listOf("--show", "--after-elevation")
+        val arguments = if (packaged != null) showAfterElevation else listOf(
+            "-cp", System.getProperty("java.class.path"), "ru.gureev.MainKt",
+        ) + showAfterElevation
         val result = Shell32.INSTANCE.ShellExecute(
             null, "runas", executable.toString(), arguments.joinToString(" ", transform = ::windowsArgument),
             Path.of("").toAbsolutePath().toString(), 1,
@@ -65,6 +130,8 @@ internal object WindowsApps {
 }
 
 internal class AppLauncher(private val log: (String) -> Unit) {
+    private var launchedOrca: Pair<List<String>, Process>? = null
+
     fun codex(connection: ConnectionInfo, terminal: Terminal) = runCodex(connection, terminal, "codex")
 
     private fun runCodex(connection: ConnectionInfo, terminal: Terminal, action: String) {
@@ -93,18 +160,21 @@ internal class AppLauncher(private val log: (String) -> Unit) {
         log("Открыто окно PowerShell для Codex CLI · прокси ${connection.proxy}.")
     }
 
+    @Synchronized
     fun orca(connection: ConnectionInfo, configuredPath: String) {
         require(configuredPath.isNotBlank()) { "Укажите путь к Orca.exe в настройках." }
         val executable = Path.of(configuredPath).toAbsolutePath().normalize()
         require(executable.isRegularFile()) { "Не найден Orca.exe: $executable" }
-        val alreadyRunning = ProcessHandle.allProcesses().use { processes ->
-            processes.anyMatch {
-                val command = it.info().command().orElse("")
-                command.equals(executable.toString(), ignoreCase = true)
-            }
+        val command = listOf(executable.toString(), "--proxy-server=${connection.proxy}")
+        launchedOrca?.let { (previousCommand, process) ->
+            if (previousCommand == command && process.isAlive) return
         }
-        check(!alreadyRunning) { "Закройте запущенную Orca перед запуском с прокси." }
-        start(listOf(executable.toString(), "--proxy-server=${connection.proxy}"), proxyEnvironment(connection))
+        if (WindowsApps.stopBackgroundOrca(executable)) {
+            log("Предыдущий фоновый экземпляр Orca завершён.")
+        }
+        val process = start(command, proxyEnvironment(connection))
+        check(!process.waitFor(1, SECONDS)) { "Orca завершилась при запуске (код ${process.exitValue()})." }
+        launchedOrca = command to process
         log("Orca запущена с прокси ${connection.proxy}.")
     }
 
@@ -146,11 +216,10 @@ internal class AppLauncher(private val log: (String) -> Unit) {
         "NO_PROXY" to "localhost,127.0.0.1",
     )
 
-    private fun start(command: List<String>, proxy: Map<String, String>) {
+    private fun start(command: List<String>, proxy: Map<String, String>): Process =
         ProcessBuilder(command).apply {
             environment().putAll(proxy)
             redirectOutput(ProcessBuilder.Redirect.DISCARD)
             redirectError(ProcessBuilder.Redirect.DISCARD)
-        }.start().outputStream.close()
-    }
+        }.start().also { it.outputStream.close() }
 }
